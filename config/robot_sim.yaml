@@ -1,0 +1,28 @@
+profile: sim
+revision: m0-sim-v2
+
+# 相对双驱动轮轴心中点。仿真车体和车轮分别按均匀长方体和圆柱建模。
+body:
+  size_m: [0.55, 0.30, 0.16]
+  center_m: [0.0, 0.0, 0.09]
+  mass_kg: 12.0
+
+drive:
+  geometric_track_m: 0.40
+  effective_track_m: 0.40
+  left: {geometric_diameter_m: 0.20, effective_diameter_m: 0.20, width_m: 0.06, mass_kg: 0.8}
+  right: {geometric_diameter_m: 0.20, effective_diameter_m: 0.20, width_m: 0.06, mass_kg: 0.8}
+
+frames:
+  rtk_primary_link: {xyz_m: [-0.20, 0.0, 0.28], rpy_rad: [0.0, 0.0, 0.0]}
+  rtk_secondary_link: {xyz_m: [0.20, 0.0, 0.28], rpy_rad: [0.0, 0.0, 0.0]}
+  imu_link: {xyz_m: [0.0, 0.0, 0.10], rpy_rad: [0.0, 0.0, 0.0]}
+  powder_outlet_link: {xyz_m: [-0.05, 0.0, -0.06], rpy_rad: [0.0, 0.0, 0.0]}
+
+controller:
+  update_hz: 50
+  odom_hz: 50.0
+  position_feedback: true
+  command_timeout_s: 0.50
+  pose_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
+  twist_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]

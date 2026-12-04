@@ -1,0 +1,57 @@
+profile: real
+revision: m0-real-template-v2
+
+# 未测字段留空。填入真车数据后更新 revision，并登记相应测量记录。
+body:
+  size_m: null
+  center_m: null
+  mass_kg: null
+
+drive:
+  geometric_track_m: null
+  effective_track_m: null
+  left:
+    geometric_diameter_m: null
+    effective_diameter_m: null
+    width_m: null
+    mass_kg: null
+    encoder:
+      forward_sign: null
+      motor_turns_per_wheel_turn: null
+      count_multiplier: null
+      counts_per_wheel_turn: null
+  right:
+    geometric_diameter_m: null
+    effective_diameter_m: null
+    width_m: null
+    mass_kg: null
+    encoder:
+      forward_sign: null
+      motor_turns_per_wheel_turn: null
+      count_multiplier: null
+      counts_per_wheel_turn: null
+
+frames:
+  rtk_primary_link: {xyz_m: null, rpy_rad: null}
+  rtk_secondary_link: {xyz_m: null, rpy_rad: null}
+  imu_link: {xyz_m: null, rpy_rad: null}
+  powder_outlet_link: {xyz_m: null, rpy_rad: null}
+
+controller:
+  update_hz: null
+  odom_hz: null
+  # true 使用轮位置，false 使用轮速度。按实际驱动反馈填写。
+  position_feedback: null
+  command_timeout_s: null
+  pose_covariance_diagonal: null
+  twist_covariance_diagonal: null
+
+measurement_records:
+  body_and_geometric_wheels: {measured_by: null, measured_on: null, method: null, data: null}
+  effective_wheels: {measured_by: null, measured_on: null, method: null, data: null}
+  left_encoder: {measured_by: null, measured_on: null, method: null, data: null}
+  right_encoder: {measured_by: null, measured_on: null, method: null, data: null}
+  rtk_mounts: {measured_by: null, measured_on: null, method: null, data: null}
+  imu_mount: {measured_by: null, measured_on: null, method: null, data: null}
+  powder_outlet_mount: {measured_by: null, measured_on: null, method: null, data: null}
+  controller: {measured_by: null, measured_on: null, method: null, data: null}

@@ -20,7 +20,9 @@
 
 ## 验收与交付
 
-- [ ] `ros2 control list_controllers` 显示预期控制器已激活，`ros2 control list_hardware_interfaces` 显示左右 `velocity` 命令接口被正确占用。[Humble CLI 文档](https://control.ros.org/humble/doc/ros2_control/ros2controlcli/doc/userdoc.html)
-- [ ] 正向、左转和右转的轮速符号及车身运动一致。稳态轮速与按生效配置计算的值之差在试验前确定的范围内。
-- [ ] 轮式里程计持续更新，差速控制器未发布 `odom → base_link`。断开速度发布后可观察到减速至停止。
-- [ ] 交付可重复启动的仿真入口、模型、控制器配置以及短跑数据包和真值对照结果。
+启动命令、短跑数据包和实测结果见 [M1 验收记录](01-sim-base-record.md)。
+
+- [x] `ros2 control list_controllers` 显示预期控制器已激活，`ros2 control list_hardware_interfaces` 显示左右 `velocity` 命令接口被正确占用。[Humble CLI 文档](https://control.ros.org/humble/doc/ros2_control/ros2controlcli/doc/userdoc.html)
+- [x] 正向、左转和右转的轮速符号及车身运动一致。稳态轮速与按生效配置计算的值之差在试验前确定的范围内。
+- [x] 轮式里程计持续更新，差速控制器未发布 `odom → base_link`。断开速度发布后可观察到减速至停止。
+- [x] 交付可重复启动的仿真入口、模型、控制器配置以及短跑数据包和真值对照结果。

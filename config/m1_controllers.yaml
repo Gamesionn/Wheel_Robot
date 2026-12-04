@@ -1,0 +1,13 @@
+# 叠加到 M0 生成的差速控制器参数。轮径、轮距和 0.50 s 超时来自 M0。
+# 将限幅后的速度目标发到 cmd_vel_out，便于观察超时后目标归零的时刻。
+publish_limited_velocity: true
+
+# 车体前向速度范围（m/s）。
+linear.x.has_velocity_limits: true
+linear.x.max_velocity: 0.30
+linear.x.min_velocity: -0.30
+
+# 车体绕竖直轴的角速度范围（rad/s）。
+angular.z.has_velocity_limits: true
+angular.z.max_velocity: 0.70
+angular.z.min_velocity: -0.70
