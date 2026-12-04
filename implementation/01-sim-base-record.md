@@ -39,11 +39,12 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 ## 模型和控制参数
 
 - [启动脚本](../scripts/launch_sim.py)根据 [M0 仿真参数](../config/robot_sim.yaml) 生成 URDF 和控制器 YAML，再加载到[本地平地世界](../worlds/m1_flat.sdf)。物理步长 `1 ms`，控制与里程计目标 `50 Hz`。轴心高度约 `0.100 m`，左右关节位置为 `y = ±0.20 m`，驱动轮半径均为 `0.10 m`。主副天线、IMU 和落粉口坐标系沿用 M0。
-- 支撑结构使用轴心前后各一个低摩擦球面接触，半径 `0.025 m`，平放时预留 `1 mm` 间隙。圆柱轮的可视宽度及惯量按 `0.060 m` 建模，轮地碰撞采用 `0.010 m` 宽的居中胎面。全宽圆柱碰撞的首轮测试中，原地转向真值约 `0.588 rad/s`。居中接触后复测得到约 `0.513 rad/s`，更接近 `0.500 rad/s` 指令。该接触模型用于平地基线。
+- `base_link` 的车身外观采用 [JetBot 的 SolidWorks 网格](../worlds/JetBot_SolidWorks_Gazebo/models/jetbot_65mm/meshes/jetbot_fixed_solidworks_mm.stl)，按 M1 轮距缩放，并绕竖直轴转半圈，将原 CAD 球轮座移到前侧。`base_link` 位于后驱动轴中点，`+x` 为车头方向。车体重心相对后轴前移约 `0.103 m`，落在三轮支撑区域内。
+- 车头使用一只被动万向轮。回转轴在后轴前 `0.273 m`，滚轮轴相对回转轴有 `0.020 m` 的随动偏距。万向轮的回转和滚动关节在 `/joint_states` 发布位置和速度，后面两只驱动轮接受差速控制器命令。后轮可视宽度 `0.060 m`，使用 `0.010 m` 宽的居中胎面接触。
 - [M1 控制器配置](../config/m1_controllers.yaml)设置线速度上限 `±0.30 m/s`、角速度上限 `±0.70 rad/s`，发布限幅后的速度目标。有限制的速度目标可在 `/diff_drive_controller/cmd_vel_out` 观测。使用 M0 的反馈里程计和 `0.50 s` 指令超时，`open_loop`、`enable_odom_tf` 与 `use_stamped_vel` 均为 `false`。[Humble 差速控制器说明](https://control.ros.org/humble/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html)
 - Gazebo 在 `world` 坐标系发布不加噪声的三维 `base_link` 真值，经桥接出现在 `/ground_truth/odom`。轮式里程计用 `odom` 坐标系，真值话题可独立对照。仿真节点与 rosbag 使用 `/clock`。[Fortress OdometryPublisher](https://gazebosim.org/api/sim/6/classignition_1_1gazebo_1_1systems_1_1OdometryPublisher.html)
 
-12 月 1 日的运动验收以 `0b5774c` 为 Git 基线，使用下表所列的工作区文件。12 月 2 日补充了 `--gui` 和场景配色，并现场验证窗口显示与控制器激活。
+12 月 1 日的运动验收以 `0b5774c` 为 Git 基线，使用下表所列的工作区文件和当时的前后球面支撑模型。12 月 2 日补充了 `--gui` 和场景配色。前万向轮版本的结果见后文复测。
 
 | 文件 | SHA-256 |
 | --- | --- |
@@ -53,7 +54,7 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 | `scripts/launch_sim.py` | `9849328f98bb7e460c80f1a88716c8e562679246e2cbecc2a57edf9affbf3b98` |
 | `worlds/m1_flat.sdf` | `169164fedd646f42affc2c87863c3cbe14fcc9628886f524afe841b05ea316f7` |
 
-## 实测与真值对照
+## 12 月 1 日实测与真值对照
 
 每组以约 `20 Hz` 发送指令，保持 `2.4 s` 仿真时间。取结束前 `0.1 s` 至 `1.1 s` 的窗口，计算平均轮速与轮式里程计速度，以 Gazebo 位姿差换算前向速度和偏航角速度。试验前规定单轮稳态误差 `≤ 0.12 rad/s`，轮速反算与里程计的允许差为 `0.020 m/s`、`0.050 rad/s`，Gazebo 真值相对指令的允许差为 `0.035 m/s`、`0.100 rad/s`。
 
@@ -76,8 +77,19 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 
 从最后一条指令到确认停稳，Gazebo 真值位移为 `0.101 m`，通过 `1.00 s` 和 `0.25 m` 上限。第二次启动使用全新 Gazebo 进程，在控制器激活后持续观察 `1.36 s` 仿真时间，未发送指令。真值平面位移和航向变化均为 `0`，轮速低于 `0.05 rad/s`。
 
+## 前万向轮版本复测
+
+2026-12-04 使用默认图形启动入口测试前万向轮、后差速驱动布局。两控制器均为 `active`，命令接口只出现在后轮，轮式里程计实测 `50 Hz`。静止轴心高度约 `0.100 m`，车体水平。零速、直行、原地左右转、左弧和倒车通过原稳态轮速与真值误差限值。
+
+| 工况 | 测得结果 |
+| --- | --- |
+| 直行 `0.20 m/s` | 后轮各 `2.000 rad/s`，前万向轮被动滚动，平均角速度约 `4.72 rad/s` |
+| 原地左右转 `±0.50 rad/s` | 两后轮反向转动，Gazebo 真值约为 `±0.500 rad/s`，前万向轮分别回转约 `+83°` 和 `−84°` |
+| 倒车 `−0.14 m/s` | 后轮各 `−1.400 rad/s`，前万向轮回转约 `180°` |
+| 直行断流 | 最后一条指令后 `0.515 s` 目标归零，`0.735 s` 确认双轮停稳，Gazebo 真值位移 `0.107 m` |
+
 ## 短跑数据包
 
 [包元数据](m1-drive-bag/metadata.yaml) · [SQLite 数据库](m1-drive-bag/m1-drive-bag_0.db3)
 
-`ros2 bag info` 验证时长 `19.475 s`、共 `23,979` 条消息，包括 `280` 条输入速度，轮反馈、底盘目标、轮式里程计和真值各 `974` 条，另有 `/clock`、`/tf` 和 `/tf_static`。时间范围 `4.738–24.213 s` 是仿真时间。数据库 SHA-256 为 `1bbc70a4fe28e21cad321581ddf53ec6a0ecb2573fb9516be8fd5690c2a9d8c0`。
+这是 12 月 1 日验收采集的数据包。`ros2 bag info` 验证时长 `19.475 s`、共 `23,979` 条消息，包括 `280` 条输入速度，轮反馈、底盘目标、轮式里程计和真值各 `974` 条，另有 `/clock`、`/tf` 和 `/tf_static`。时间范围 `4.738–24.213 s` 是仿真时间。数据库 SHA-256 为 `1bbc70a4fe28e21cad321581ddf53ec6a0ecb2573fb9516be8fd5690c2a9d8c0`。

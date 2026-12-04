@@ -2,6 +2,7 @@
 """Start the Wheel Robot M1 on the local Gazebo Fortress flat world."""
 
 import argparse
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,19 +15,51 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
 import yaml
-from generate_robot_config import SIDES, controllers, layout, validate
+from generate_robot_config import SIDES, controllers, coordinates, layout, shaped_link, validate
 
 
 ROOT = Path(__file__).resolve().parents[1]
+JETBOT_MESH = (ROOT / "worlds/JetBot_SolidWorks_Gazebo/models/jetbot_65mm/meshes"
+               / "jetbot_fixed_solidworks_mm.stl")
 ROBOT_NAME = "wheel_robot"
 WORLD_NAME = "m1_flat"
+CASTER_JOINTS = ("front_caster_swivel_joint", "front_caster_roll_joint")
+
+
+def add_front_caster(robot, track_scale, wheel_radius):
+    # 回转轴装在车头球轮座，滚轮轴向后偏移，使被动轮能随着行驶方向转正。
+    radius = 0.0127 * track_scale
+    pivot_x = 0.08184 * track_scale
+    wheel_drop = 0.035
+    pivot_z = -wheel_radius + radius + wheel_drop
+    wheel_trail = 0.020
+    fork = "front_caster_fork_link"
+    wheel = "front_caster_wheel_link"
+    shaped_link(robot, fork, "box", {"size": "0.050 0.045 0.035"}, 0.08,
+                (0.0000217, 0.0000248, 0.0000302), center=(-0.01, 0, -0.014))
+    width, mass = 0.020, 0.10
+    transverse = mass * (3 * radius**2 + width**2) / 12
+    shaped_link(robot, wheel, "cylinder", {"radius": f"{radius:.9g}", "length": str(width)},
+                mass, (transverse, mass * radius**2 / 2, transverse), roll=-math.pi / 2)
+
+    # 一条竖直回转轴和一条水平滚动轴组成万向轮，两个关节均由地面接触力带动。
+    joints = (
+        (CASTER_JOINTS[0], "base_link", fork, (pivot_x, 0, pivot_z), "0 0 1", "0.002"),
+        (CASTER_JOINTS[1], fork, wheel, (-wheel_trail, 0, -wheel_drop), "0 1 0", "0.0002"),
+    )
+    for name, parent, child, xyz, axis, damping in joints:
+        joint = xml.SubElement(robot, "joint", name=name, type="continuous")
+        xml.SubElement(joint, "parent", link=parent)
+        xml.SubElement(joint, "child", link=child)
+        xml.SubElement(joint, "origin", xyz=coordinates(xyz), rpy="0 0 0")
+        xml.SubElement(joint, "axis", xyz=axis)
+        xml.SubElement(joint, "dynamics", damping=damping)
 
 
 def simulation_description(config, parameter_file, wheel_radius):
     # 复用 M0 的车体和轮关节，给 Gazebo 版本补充配色、支撑和仿真插件。
     robot = xml.fromstring(layout(config))
     base = robot.find("link[@name='base_link']")
-    body = config["body"]
     for link, name, color in (("base_link", "body_blue", "0.12 0.42 0.78 1"),
                               ("left_wheel_link", "wheel_gray", "0.16 0.18 0.21 1"),
                               ("right_wheel_link", "wheel_gray", "0.16 0.18 0.21 1")):
@@ -34,19 +67,31 @@ def simulation_description(config, parameter_file, wheel_radius):
         material = xml.SubElement(visual, "material", name=name)
         xml.SubElement(material, "color", rgba=color)
 
-    # 前后各用一个低摩擦球面限制车身俯仰，平放时球面与地面留 1 mm 间隙。
-    support_radius = 0.025
-    body_x = body["center_m"][0]
-    support_spacing = body["size_m"][0] / 2 - 0.045
-    support_z = -wheel_radius + support_radius + 0.001
-    for name, x in (("front", body_x + support_spacing), ("rear", body_x - support_spacing)):
-        for kind in ("collision", "visual"):
-            support = xml.SubElement(base, kind, name=f"{name}_support")
-            xml.SubElement(support, "origin", xyz=f"{x:.9g} 0 {support_z:.9g}", rpy="0 0 0")
-            geometry = xml.SubElement(support, "geometry")
-            xml.SubElement(geometry, "sphere", radius=str(support_radius))
+    # JetBot 的轮距为 0.120 m。按 M1 轮距缩放车身外观及其相对轮轴的安装偏移。
+    visual = base.find("visual")
+    track_scale = config["drive"]["geometric_track_m"] / 0.120
+    # 网格掉头半圈，使原 CAD 的球轮座朝前。额外的 0.001 将 STL 毫米单位换算为米。
+    body_x = 0.03084 * track_scale
+    origin = visual.find("origin")
+    origin.set("xyz", coordinates((body_x, 0, 0.0127 * track_scale)))
+    origin.set("rpy", coordinates((math.pi / 2, 0, -math.pi / 2)))
+    geometry = visual.find("geometry")
+    geometry.remove(geometry.find("box"))
+    mesh_scale = f"{0.001 * track_scale:.9g}"
+    # Gazebo 从临时目录读取 URDF，因此网格用从工程根目录解析的绝对路径。
+    xml.SubElement(geometry, "mesh", filename=str(JETBOT_MESH.resolve(strict=True)),
+                   scale=" ".join([mesh_scale] * 3))
 
-    for link, coefficient in (("base_link", "0.02"), ("left_wheel_link", "1.2"), ("right_wheel_link", "1.2")):
+    # 车体碰撞和重心随外壳移到后轴前方，重心投影落在三轮支撑三角形内。
+    # base_link 原点保留在后驱动轴中点，让差速里程计继续用该点积分。
+    for kind in ("collision", "inertial"):
+        origin = base.find(f"{kind}/origin")
+        _, y, z = origin.attrib["xyz"].split()
+        origin.set("xyz", coordinates((body_x, float(y), float(z))))
+    add_front_caster(robot, track_scale, wheel_radius)
+
+    for link, coefficient in (("front_caster_wheel_link", "0.25"),
+                              ("left_wheel_link", "1.2"), ("right_wheel_link", "1.2")):
         surface = xml.SubElement(robot, "gazebo", reference=link)
         xml.SubElement(surface, "mu1").text = coefficient
         xml.SubElement(surface, "mu2").text = coefficient
@@ -62,6 +107,11 @@ def simulation_description(config, parameter_file, wheel_radius):
     for side in SIDES:
         joint = xml.SubElement(hardware, "joint", name=f"{side}_wheel_joint")
         xml.SubElement(joint, "command_interface", name="velocity")
+        xml.SubElement(joint, "state_interface", name="position")
+        xml.SubElement(joint, "state_interface", name="velocity")
+    # 万向轮仅发布回转与滚动状态，差速控制器只驱动后轴左右轮。
+    for name in CASTER_JOINTS:
+        joint = xml.SubElement(hardware, "joint", name=name)
         xml.SubElement(joint, "state_interface", name="position")
         xml.SubElement(joint, "state_interface", name="velocity")
 
