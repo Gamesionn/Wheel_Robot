@@ -1,0 +1,17 @@
+{
+  "initialized_on": "2026-12-01",
+  "rules": [
+    {
+      "path": ".agents/rules/Coding_Rule.md",
+      "sha256": "4ff7a742dd76cb01f6bbe737735d51b450546d90359f96681ed7d8e9873d32db"
+    },
+    {
+      "path": ".agents/rules/llm-wiki.md",
+      "sha256": "338ff1a57667fd8547aa5bcb5a810657e6da91c72fc62e10ed89907936c2ea35"
+    },
+    {
+      "path": ".agents/rules/project.md",
+      "sha256": "56d671e78be0e583aa5b5a6cef09b235c20d53c33ed850d6667c39d220db453d"
+    }
+  ]
+}
