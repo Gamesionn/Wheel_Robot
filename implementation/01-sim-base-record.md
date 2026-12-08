@@ -4,6 +4,8 @@
 
 ## 启动和复查
 
+> 本页命令和数据对应 Fortress。Gazebo Classic 11 与 RViz2 的[迁移方案和复测清单](01-sim-base.md)尚待实施。
+
 从仓库根目录启动。测试终端采用同样的 ROS 域，启动后等待两个控制器进入 `active`。
 
 ```bash
