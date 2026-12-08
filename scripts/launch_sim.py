@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as xml
+from xml.etree.ElementTree import SubElement as sub
 
 from ament_index_python.packages import get_package_prefix
 from launch import LaunchDescription, LaunchService
@@ -15,121 +16,107 @@ from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
 from launch_ros.actions import Node
 import yaml
-from generate_robot_config import SIDES, controllers, coordinates, layout, shaped_link, validate
+from generate_robot_config import CONFIG, add_frames, controllers, coordinates, load_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
-JETBOT_MESH = (ROOT / "worlds/JetBot_SolidWorks_Gazebo/models/jetbot_65mm/meshes"
-               / "jetbot_fixed_solidworks_mm.stl")
+CAD_DIR = ROOT / "models" / "双轮差速小车"
+CAD_URDF = CAD_DIR / "urdf/双轮差速小车.urdf"
 ROBOT_NAME = "wheel_robot"
 WORLD_NAME = "m1_flat"
-CASTER_JOINTS = ("front_caster_swivel_joint", "front_caster_roll_joint")
+REAR_WHEEL_RADIUS = 0.110
+DRIVE_JOINTS = ("left_wheel_joint", "right_wheel_joint")
+CASTER_JOINTS = ("FL_Yaw_Joint", "FL_Wheel_Joint", "FR_Yaw_Joint", "FR_Wheel_Joint")
 
 
-def add_front_caster(robot, track_scale, wheel_radius):
-    # 回转轴装在车头球轮座，滚轮轴向后偏移，使被动轮能随着行驶方向转正。
-    radius = 0.0127 * track_scale
-    pivot_x = 0.08184 * track_scale
-    wheel_drop = 0.035
-    pivot_z = -wheel_radius + radius + wheel_drop
-    wheel_trail = 0.020
-    fork = "front_caster_fork_link"
-    wheel = "front_caster_wheel_link"
-    shaped_link(robot, fork, "box", {"size": "0.050 0.045 0.035"}, 0.08,
-                (0.0000217, 0.0000248, 0.0000302), center=(-0.01, 0, -0.014))
-    width, mass = 0.020, 0.10
-    transverse = mass * (3 * radius**2 + width**2) / 12
-    shaped_link(robot, wheel, "cylinder", {"radius": f"{radius:.9g}", "length": str(width)},
-                mass, (transverse, mass * radius**2 / 2, transverse), roll=-math.pi / 2)
-
-    # 一条竖直回转轴和一条水平滚动轴组成万向轮，两个关节均由地面接触力带动。
-    joints = (
-        (CASTER_JOINTS[0], "base_link", fork, (pivot_x, 0, pivot_z), "0 0 1", "0.002"),
-        (CASTER_JOINTS[1], fork, wheel, (-wheel_trail, 0, -wheel_drop), "0 1 0", "0.0002"),
-    )
-    for name, parent, child, xyz, axis, damping in joints:
-        joint = xml.SubElement(robot, "joint", name=name, type="continuous")
-        xml.SubElement(joint, "parent", link=parent)
-        xml.SubElement(joint, "child", link=child)
-        xml.SubElement(joint, "origin", xyz=coordinates(xyz), rpy="0 0 0")
-        xml.SubElement(joint, "axis", xyz=axis)
-        xml.SubElement(joint, "dynamics", damping=damping)
+def wheel_contact(robot, link, radius, width, friction, yaw=0):
+    # 圆柱接地，避免胎面网格干扰轮速与转向。
+    collision = robot.find(f"link[@name='{link}']/collision")
+    collision.find("origin").set("rpy", coordinates((-math.pi / 2, 0, yaw)))
+    geometry = collision.find("geometry")
+    geometry.clear()
+    sub(geometry, "cylinder", radius=str(radius), length=str(width))
+    surface = sub(robot, "gazebo", reference=link)
+    sub(surface, "mu1").text = friction
+    sub(surface, "mu2").text = friction
 
 
-def simulation_description(config, parameter_file, wheel_radius):
-    # 复用 M0 的车体和轮关节，给 Gazebo 版本补充配色、支撑和仿真插件。
-    robot = xml.fromstring(layout(config))
-    base = robot.find("link[@name='base_link']")
-    for link, name, color in (("base_link", "body_blue", "0.12 0.42 0.78 1"),
-                              ("left_wheel_link", "wheel_gray", "0.16 0.18 0.21 1"),
-                              ("right_wheel_link", "wheel_gray", "0.16 0.18 0.21 1")):
-        visual = robot.find(f"link[@name='{link}']/visual")
-        material = xml.SubElement(visual, "material", name=name)
-        xml.SubElement(material, "color", rgba=color)
+def simulation_description(config, parameter_file):
+    robot = xml.parse(CAD_URDF).getroot()
+    robot.set("name", ROBOT_NAME)
+    # Gazebo 通过绝对路径加载导出的 ROS 1 网格。
+    for mesh in robot.findall(".//mesh"):
+        relative_path = mesh.attrib["filename"].removeprefix(f"package://{CAD_DIR.name}/")
+        mesh.set("filename", str((CAD_DIR / relative_path).resolve(strict=True)))
 
-    # JetBot 的轮距为 0.120 m。按 M1 轮距缩放车身外观及其相对轮轴的安装偏移。
-    visual = base.find("visual")
-    track_scale = config["drive"]["geometric_track_m"] / 0.120
-    # 网格掉头半圈，使原 CAD 的球轮座朝前。额外的 0.001 将 STL 毫米单位换算为米。
-    body_x = 0.03084 * track_scale
-    origin = visual.find("origin")
-    origin.set("xyz", coordinates((body_x, 0, 0.0127 * track_scale)))
-    origin.set("rpy", coordinates((math.pi / 2, 0, -math.pi / 2)))
-    geometry = visual.find("geometry")
-    geometry.remove(geometry.find("box"))
-    mesh_scale = f"{0.001 * track_scale:.9g}"
-    # Gazebo 从临时目录读取 URDF，因此网格用从工程根目录解析的绝对路径。
-    xml.SubElement(geometry, "mesh", filename=str(JETBOT_MESH.resolve(strict=True)),
-                   scale=" ".join([mesh_scale] * 3))
+    # 保留后轴中点为原点，统一底盘和后轮命名。
+    links = {link.get("name"): link for link in robot.findall("link")}
+    joints = {j.get("name"): j for j in robot.findall("joint")}
+    links["Base_Link"].set("name", "base_link")
+    for parent in robot.findall("joint/parent[@link='Base_Link']"):
+        parent.set("link", "base_link")
 
-    # 车体碰撞和重心随外壳移到后轴前方，重心投影落在三轮支撑三角形内。
-    # base_link 原点保留在后驱动轴中点，让差速里程计继续用该点积分。
-    for kind in ("collision", "inertial"):
-        origin = base.find(f"{kind}/origin")
-        _, y, z = origin.attrib["xyz"].split()
-        origin.set("xyz", coordinates((body_x, float(y), float(z))))
-    add_front_caster(robot, track_scale, wheel_radius)
+    def xyz(node):
+        return tuple(map(float, node.get("xyz").split()))
 
-    for link, coefficient in (("front_caster_wheel_link", "0.25"),
-                              ("left_wheel_link", "1.2"), ("right_wheel_link", "1.2")):
-        surface = xml.SubElement(robot, "gazebo", reference=link)
-        xml.SubElement(surface, "mu1").text = coefficient
-        xml.SubElement(surface, "mu2").text = coefficient
+    rear_offsets = []
+    for source, side in (("RL_Wheel", "left"), ("RR_Wheel", "right")):
+        drive_joint = joints[f"{source}_Joint"]
+        rear_offsets.append(xyz(drive_joint.find("origin"))[1])
+        drive_joint.set("name", f"{side}_wheel_joint")
+        # 两侧转轴统一沿 +Y，正轮速表示向前。
+        drive_joint.find("axis").set("xyz", "0 1 0")
+        link = f"{side}_wheel_link"
+        links[source].set("name", link)
+        drive_joint.find("child").set("link", link)
+        wheel_contact(robot, link, REAR_WHEEL_RADIUS, 0.010, "1.2")
 
-    # 将轮地接触集中在轮宽中央，减小转向偏差。外观和惯量仍取 M0 的尺寸。
-    for side in SIDES:
-        tread = robot.find(f"link[@name='{side}_wheel_link']/collision/geometry/cylinder")
-        tread.set("length", str(min(config["drive"][side]["width_m"], 0.010)))
+    # 右前万向轮误用了左侧铰点，叉架网格需平移两个半轮距。
+    caster_x, caster_y, caster_z = xyz(joints["FL_Yaw_Joint"].find("origin"))
+    swivel = joints["FR_Yaw_Joint"].find("origin")
+    swivel.set("xyz", coordinates((caster_x, -caster_y, caster_z)))
+    swivel.set("rpy", coordinates((0, 0, -math.pi / 2)))
+    for origin in links["FR_Yaw"].findall("*/origin"):
+        x, y, z = xyz(origin)
+        origin.set("xyz", coordinates((x - 2 * caster_y, y, z)))
 
-    # 仿真关节接收轮速命令，并提供轮角位置和速度供控制器及状态广播器读取。
-    hardware = xml.SubElement(robot, "ros2_control", name="GazeboSimSystem", type="system")
-    xml.SubElement(xml.SubElement(hardware, "hardware"), "plugin").text = "gz_ros2_control/GazeboSimSystem"
-    for side in SIDES:
-        joint = xml.SubElement(hardware, "joint", name=f"{side}_wheel_joint")
-        xml.SubElement(joint, "command_interface", name="velocity")
-        xml.SubElement(joint, "state_interface", name="position")
-        xml.SubElement(joint, "state_interface", name="velocity")
-    # 万向轮仅发布回转与滚动状态，差速控制器只驱动后轴左右轮。
+    rolling = joints["FR_Wheel_Joint"]
+    axis_x, axis_y, _ = xyz(rolling.find("axis"))
+    yaw = math.atan2(-axis_x, -axis_y)
+    drop_x, _, drop_z = xyz(joints["FL_Wheel_Joint"].find("origin"))
+    # 右前轮保持原网格和惯量，补偿导出轴向使实际滚动轴与左前轮平行。
+    rolling.find("origin").set("xyz", coordinates((0, drop_x, drop_z)))
+    rolling.find("origin").set("rpy", coordinates((0, 0, math.pi / 2 + yaw)))
+    wheel_contact(robot, "FL_Wheel", 0.050, 0.029, "0.25")
+    wheel_contact(robot, "FR_Wheel", 0.050, 0.029, "0.25", yaw=-yaw)
     for name in CASTER_JOINTS:
-        joint = xml.SubElement(hardware, "joint", name=name)
-        xml.SubElement(joint, "state_interface", name="position")
-        xml.SubElement(joint, "state_interface", name="velocity")
+        damping = "0.002" if name.endswith("Yaw_Joint") else "0.0002"
+        sub(joints[name], "dynamics", damping=damping)
 
-    gazebo = xml.SubElement(robot, "gazebo")
-    control = xml.SubElement(gazebo, "plugin", filename="gz_ros2_control-system",
-                             name="gz_ros2_control::GazeboSimROS2ControlPlugin")
-    xml.SubElement(control, "robot_param").text = "robot_description"
-    xml.SubElement(control, "robot_param_node").text = "robot_state_publisher"
-    xml.SubElement(control, "parameters").text = str(parameter_file)
-    # 用 Gazebo 的世界坐标位姿作为真值，与根据轮反馈推算的里程计对照。
-    truth = xml.SubElement(gazebo, "plugin", filename="ignition-gazebo-odometry-publisher-system",
-                           name="ignition::gazebo::systems::OdometryPublisher")
-    xml.SubElement(truth, "odom_frame").text = "world"
-    xml.SubElement(truth, "robot_base_frame").text = "base_link"
-    xml.SubElement(truth, "dimensions").text = "3"
-    xml.SubElement(truth, "odom_publish_frequency").text = "50"
+    add_frames(robot, config)
+    hardware = sub(robot, "ros2_control", name="GazeboSimSystem", type="system")
+    sub(sub(hardware, "hardware"), "plugin").text = "gz_ros2_control/GazeboSimSystem"
+    for name in DRIVE_JOINTS + CASTER_JOINTS:
+        interface = sub(hardware, "joint", name=name)
+        if name in DRIVE_JOINTS:
+            sub(interface, "command_interface", name="velocity")
+        sub(interface, "state_interface", name="position")
+        sub(interface, "state_interface", name="velocity")
+
+    gazebo = sub(robot, "gazebo")
+
+    def plugin(filename, name, **settings):
+        element = sub(gazebo, "plugin", filename=filename, name=name)
+        for key, value in settings.items():
+            sub(element, key).text = str(value)
+
+    plugin("gz_ros2_control-system", "gz_ros2_control::GazeboSimROS2ControlPlugin",
+           robot_param="robot_description", robot_param_node="robot_state_publisher", parameters=parameter_file)
+    # 世界坐标位姿作为真值，与轮式里程计对照。
+    plugin("ignition-gazebo-odometry-publisher-system", "ignition::gazebo::systems::OdometryPublisher",
+           odom_frame="world", robot_base_frame="base_link", dimensions=3, odom_publish_frequency=50)
     xml.indent(robot)
-    return xml.tostring(robot, encoding="unicode")
+    return xml.tostring(robot, encoding="unicode"), abs(rear_offsets[0] - rear_offsets[1])
 
 
 def launch_description(urdf_file, parameter_file, spawn_height, failures, *, gui=False):
@@ -143,38 +130,33 @@ def launch_description(urdf_file, parameter_file, spawn_height, failures, *, gui
                             additional_env={plugin_variable: plugin_paths}, output="screen")
     publisher = Node(package="robot_state_publisher", executable="robot_state_publisher", output="screen",
                      parameters=[{"robot_description": urdf_file.read_text(), "use_sim_time": True}])
-    # 单向把 Gazebo 的仿真时钟和真值送到 ROS 2，让 ROS 节点和录包使用同一时间基准。
+    # 单向桥接仿真时钟与真值。
     bridge = Node(package="ros_gz_bridge", executable="parameter_bridge", output="screen",
                   arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
                              f"{truth_topic}@nav_msgs/msg/Odometry[gz.msgs.Odometry"],
                   remappings=[(truth_topic, "/ground_truth/odom")], parameters=[{"use_sim_time": True}])
+
     spawn = Node(package="ros_gz_sim", executable="create", output="screen",
                  arguments=["-world", WORLD_NAME, "-name", ROBOT_NAME, "-file", str(urdf_file), "-z", str(spawn_height)])
-    spawners = [Node(package="controller_manager", executable="spawner", output="screen",
-                     arguments=[name, "--param-file", str(parameter_file), "--controller-manager-timeout", "20"])
-                for name in ("joint_state_broadcaster", "diff_drive_controller")]
+    broadcast, drive = [
+        Node(package="controller_manager", executable="spawner", output="screen",
+             arguments=[name, "--param-file", str(parameter_file), "--controller-manager-timeout", "20"])
+        for name in ("joint_state_broadcaster", "diff_drive_controller")
+    ]
 
-    def start_after(process, name, next_action=None, *, keep_running=False):
-        def on_exit(event, context):
-            if context.is_shutdown:
-                return []
-            if event.returncode != 0 or keep_running:
-                failures.append(name)
-                return [EmitEvent(event=Shutdown(reason=f"{name} exited ({event.returncode})"))]
-            return [next_action] if next_action is not None else []
+    # 创建模型后依次激活两个控制器。常驻进程退出或启动失败时联动关闭。
+    next_steps = {spawn: [broadcast], broadcast: [drive], drive: []}
 
-        return RegisterEventHandler(OnProcessExit(target_action=process, on_exit=on_exit))
+    def on_exit(event, context):
+        if context.is_shutdown or event.action not in (server, publisher, bridge, *next_steps):
+            return []
+        if event.returncode == 0 and event.action in next_steps:
+            return next_steps[event.action]
+        failures.append(event.process_name)
+        return [EmitEvent(event=Shutdown(reason=f"{event.process_name} exited ({event.returncode})"))]
 
-    # 创建模型成功后依次加载关节状态广播器和差速控制器，spawner 会等待控制器管理器就绪。
-    return LaunchDescription([
-        start_after(server, "Gazebo server", keep_running=True),
-        start_after(publisher, "robot_state_publisher", keep_running=True),
-        start_after(bridge, "ROS–Gazebo bridge", keep_running=True),
-        start_after(spawn, "robot creation", spawners[0]),
-        start_after(spawners[0], "joint state broadcaster", spawners[1]),
-        start_after(spawners[1], "differential drive controller"),
-        server, publisher, bridge, spawn,
-    ])
+    monitor = RegisterEventHandler(OnProcessExit(on_exit=on_exit))
+    return LaunchDescription([monitor, server, publisher, bridge, spawn])
 
 
 def main():
@@ -182,25 +164,22 @@ def main():
     parser.add_argument("--gui", action="store_true", help="Open the Gazebo 3D window.")
     args = parser.parse_args()
 
-    config = yaml.safe_load((ROOT / "config/robot_sim.yaml").read_text())
-    validate(config, "sim")
-    radii = [config["drive"][side]["geometric_diameter_m"] / 2 for side in SIDES]
-    wheel_radius = max(radii)
-    # 先生成 M0 的轮径、轮距和超时配置，再叠加 M1 的速度限制和目标速度发布设置。
-    parameters = yaml.safe_load(controllers(config))
-    overrides = yaml.safe_load((ROOT / "config/m1_controllers.yaml").read_text())
-    parameters["diff_drive_controller"]["ros__parameters"].update(overrides)
-    # URDF 和控制器 YAML 在整次仿真中供各进程读取，仿真退出后自动清理。
+    config = load_config("sim", CONFIG / "robot_sim.yaml")
+    overrides = yaml.safe_load((CONFIG / "m1_controllers.yaml").read_text())
+    # 各进程共享临时文件，仿真退出后自动清理。
     with TemporaryDirectory(prefix="wheel-robot-m1-") as temporary:
         directory = Path(temporary)
         param_file = directory / "ros2_controllers.yaml"
-        param_file.write_text(yaml.safe_dump(parameters, sort_keys=False))
+        urdf, track = simulation_description(config, param_file)
+        overrides.update(wheel_separation=track, wheel_radius=REAR_WHEEL_RADIUS,
+                         left_wheel_radius_multiplier=1.0, right_wheel_radius_multiplier=1.0)
+        param_file.write_text(controllers(config, **overrides))
         urdf_file = directory / "wheel_robot.urdf"
-        urdf_file.write_text(simulation_description(config, param_file, wheel_radius))
+        urdf_file.write_text(urdf)
         failures = []
         service = LaunchService()
         service.include_launch_description(
-            launch_description(urdf_file, param_file, wheel_radius + 0.002, failures, gui=args.gui)
+            launch_description(urdf_file, param_file, REAR_WHEEL_RADIUS + 0.002, failures, gui=args.gui)
         )
         return service.run() or bool(failures)
 

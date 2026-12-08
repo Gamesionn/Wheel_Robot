@@ -12,7 +12,7 @@ export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=87 IGN_PARTITION=wheel_robot_m1
 python3 scripts/launch_sim.py --gui
 ```
 
-`--gui` 同时打开 Gazebo 窗口。场景加载后，在三维视图用滚轮放大蓝色的 `wheel_robot`。用于录包或批量试验时，直接运行 `python3 scripts/launch_sim.py` 启动无界面模式。
+`--gui` 同时打开 Gazebo 窗口。场景加载后，在三维视图用滚轮放大 `wheel_robot`。用于录包或批量试验时，直接运行 `python3 scripts/launch_sim.py` 启动无界面模式。
 
 ```bash
 ros2 control list_controllers --claimed-interfaces
@@ -31,16 +31,15 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 
 ## 文件与运行顺序
 
-1. [M0 仿真参数](../config/robot_sim.yaml)给出车体、车轮和安装坐标。[M0 生成器](../scripts/generate_robot_config.py)据此生成基础 URDF 和控制器参数。
-2. [M1 启动脚本](../scripts/launch_sim.py)给 URDF 补上支撑、仿真轮接口和真值插件，再叠加 [M1 限速配置](../config/m1_controllers.yaml)。脚本在[平地世界](../worlds/m1_flat.sdf)中创建机器人，然后加载关节状态广播器和差速控制器。
+1. [M1 启动脚本](../scripts/launch_sim.py)读取 [SolidWorks 导出的新 URDF](../models/双轮差速小车/urdf/双轮差速小车.urdf)，解析网格路径并补上仿真轮接口、真值插件和项目占位坐标系。
+2. 控制器采用新模型的轮径和轮距，并读取 [M0 控制设置](../config/robot_sim.yaml)与 [M1 限速配置](../config/m1_controllers.yaml)。脚本在[平地世界](../worlds/m1_flat.sdf)中创建机器人，然后加载关节状态广播器和差速控制器。
 3. 差速控制器接收 `/diff_drive_controller/cmd_vel_unstamped` 上的车体速度，将其换算为左右轮速度并写入 Gazebo。关节反馈经 `/joint_states` 发布，控制器也用轮角位置推算 `/diff_drive_controller/odom`。
 4. 用 `/ground_truth/odom` 对照 Gazebo 中实际发生的运动，用 `cmd_vel_out` 与 `/joint_states` 分别检查速度目标归零和双轮停稳。[短跑数据包](#短跑数据包)保存了这些消息。
 
 ## 模型和控制参数
 
-- [启动脚本](../scripts/launch_sim.py)根据 [M0 仿真参数](../config/robot_sim.yaml) 生成 URDF 和控制器 YAML，再加载到[本地平地世界](../worlds/m1_flat.sdf)。物理步长 `1 ms`，控制与里程计目标 `50 Hz`。轴心高度约 `0.100 m`，左右关节位置为 `y = ±0.20 m`，驱动轮半径均为 `0.10 m`。主副天线、IMU 和落粉口坐标系沿用 M0。
-- `base_link` 的车身外观采用 [JetBot 的 SolidWorks 网格](../worlds/JetBot_SolidWorks_Gazebo/models/jetbot_65mm/meshes/jetbot_fixed_solidworks_mm.stl)，按 M1 轮距缩放，并绕竖直轴转半圈，将原 CAD 球轮座移到前侧。`base_link` 位于后驱动轴中点，`+x` 为车头方向。车体重心相对后轴前移约 `0.103 m`，落在三轮支撑区域内。
-- 车头使用一只被动万向轮。回转轴在后轴前 `0.273 m`，滚轮轴相对回转轴有 `0.020 m` 的随动偏距。万向轮的回转和滚动关节在 `/joint_states` 发布位置和速度，后面两只驱动轮接受差速控制器命令。后轮可视宽度 `0.060 m`，使用 `0.010 m` 宽的居中胎面接触。
+- 当前模型使用 SolidWorks 导出的车体、双后驱动轮和两个前万向轮。`base_link` 位于后轴中点，`+x` 为车头方向。后轮位置为 `y = ±0.184 m`，控制器轮距为 `0.368 m`、轮半径为 `0.110 m`。物理步长为 `1 ms`，控制与里程计目标为 `50 Hz`。主副天线、IMU 和落粉口沿用 M0 的占位坐标。
+- 启动时将导出的 ROS 1 包路径解析为实际网格路径，统一后轮轴向，并将右前回转轴修正到车体右侧。车轮采用圆柱碰撞体，车身沿用 CAD 碰撞与惯量。四个前万向轮关节在 `/joint_states` 发布回转与滚动状态，后轴两个速度接口由差速控制器占用。
 - [M1 控制器配置](../config/m1_controllers.yaml)设置线速度上限 `±0.30 m/s`、角速度上限 `±0.70 rad/s`，发布限幅后的速度目标。有限制的速度目标可在 `/diff_drive_controller/cmd_vel_out` 观测。使用 M0 的反馈里程计和 `0.50 s` 指令超时，`open_loop`、`enable_odom_tf` 与 `use_stamped_vel` 均为 `false`。[Humble 差速控制器说明](https://control.ros.org/humble/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html)
 - Gazebo 在 `world` 坐标系发布不加噪声的三维 `base_link` 真值，经桥接出现在 `/ground_truth/odom`。轮式里程计用 `odom` 坐标系，真值话题可独立对照。仿真节点与 rosbag 使用 `/clock`。[Fortress OdometryPublisher](https://gazebosim.org/api/sim/6/classignition_1_1gazebo_1_1systems_1_1OdometryPublisher.html)
 
@@ -79,7 +78,7 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 
 ## 前万向轮版本复测
 
-2026-12-04 使用默认图形启动入口测试前万向轮、后差速驱动布局。两控制器均为 `active`，命令接口只出现在后轮，轮式里程计实测 `50 Hz`。静止轴心高度约 `0.100 m`，车体水平。零速、直行、原地左右转、左弧和倒车通过原稳态轮速与真值误差限值。
+2026-12-04 使用当时的 JetBot 外观和前单万向轮模型测试后差速驱动布局。两控制器均为 `active`，命令接口只出现在后轮，轮式里程计实测 `50 Hz`。静止轴心高度约 `0.100 m`，车体水平。零速、直行、原地左右转、左弧和倒车通过原稳态轮速与真值误差限值。
 
 | 工况 | 测得结果 |
 | --- | --- |
@@ -87,6 +86,17 @@ ros2 topic pub -s -r 20 -t 60 /diff_drive_controller/cmd_vel_unstamped \
 | 原地左右转 `±0.50 rad/s` | 两后轮反向转动，Gazebo 真值约为 `±0.500 rad/s`，前万向轮分别回转约 `+83°` 和 `−84°` |
 | 倒车 `−0.14 m/s` | 后轮各 `−1.400 rad/s`，前万向轮回转约 `180°` |
 | 直行断流 | 最后一条指令后 `0.515 s` 目标归零，`0.735 s` 确认双轮停稳，Gazebo 真值位移 `0.107 m` |
+
+## 双前万向轮 CAD 车型复测
+
+2026-12-08 使用默认 `--gui` 入口加载 [新车型 URDF](../models/双轮差速小车/urdf/双轮差速小车.urdf)。源 URDF 与网格保存在导出目录，启动脚本将接口与关节修正应用于临时 URDF。两控制器均为 `active`，四个前轮关节发布状态，两个后轮接口接受速度命令。静止轴心高度约 `0.110 m`，轮式里程计实测 `50 Hz`。
+
+| 工况 | 测得结果 |
+| --- | --- |
+| 直行 `0.20 m/s` | 后轮各 `1.818 rad/s`，两个前万向轮各滚动约 `4.00 rad/s`，Gazebo 真值速度 `0.200 m/s` |
+| 原地左右转 `±0.50 rad/s` | 两个后轮反向转动，轮速绝对值约 `0.836 rad/s`，Gazebo 真值约 `±0.500 rad/s` |
+| 倒车 `−0.14 m/s` | 两个后轮各 `−1.273 rad/s`，两个前万向轮分别掉头约 `180°` |
+| 直行断流 | `0.502 s` 后速度目标归零，`0.722 s` 后确认双后轮停稳，真值位移 `0.104 m` |
 
 ## 短跑数据包
 

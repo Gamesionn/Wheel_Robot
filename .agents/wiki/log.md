@@ -4,7 +4,7 @@
 
 **来源（Sources）**：无。
 
-**最后更新（Last updated）**：2026-12-04
+**最后更新（Last updated）**：2026-12-08
 
 ---
 
@@ -27,7 +27,24 @@
 - 解压并检查 [JetBot 模型包](../../worlds/JetBot_SolidWorks_Gazebo/README.md)。用临时 M1 模型加载 CAD 外观，验证 Gazebo 显示、两个控制器激活和直行。整车替换需单独处理轮径、轮距和控制接口。
 - 将 JetBot 网格接入 M1 默认 `base_link` 外观。已验证 Gazebo 显示、两控制器激活，并比对生成模型的物理节点。见 [M1 验收记录](../../implementation/01-sim-base-record.md)。
 - M1 底盘改为前被动万向轮、后双轮差速驱动，并复测直行、转向、倒车和断流停车。见 [前万向轮版本复测](../../implementation/01-sim-base-record.md#前万向轮版本复测)。
+- 清理 JetBot 独立 Harmonic 演示的解压副本和 Python 字节码缓存。完整演示保存在 [JetBot 原压缩包](../../worlds/JetBot_SolidWorks_Gazebo_Harmonic.zip)。
+
+## 2026-12-08
+
+- M1 默认加载新导出的 SolidWorks URDF，实现前双万向轮、后双轮差速布局。已复测直行、左右转、倒车和断流停车。见 [CAD 车型复测](../../implementation/01-sim-base-record.md#双前万向轮-cad-车型复测)。
 
 ## 相关页面
 
 - [[index]]
+
+## 2026-12-08 代码精简
+
+- 2026-12-08 精简 [M0](../../scripts/generate_robot_config.py) 与 [M1](../../scripts/launch_sim.py) 脚本，合并固定坐标系生成和启动退出处理。URDF 与控制器参数对比一致，Gazebo 直行、左右转、倒车和断流停车复测通过。
+
+## 2026-12-08 旧车型清理
+
+- 删除 JetBot 压缩包、网格、说明和许可证。早期日志中的 JetBot 链接已失效。[当前车型](../../双轮差速小车/urdf/双轮差速小车.urdf) 的 15 个文件校验一致，无界面 Gazebo 启动后两个控制器均成功激活。
+
+## 2026-12-08 模型目录整理
+
+- 将[双轮差速小车](../../models/双轮差速小车/urdf/双轮差速小车.urdf)完整移入 `models/`，更新启动脚本、VS Code 配置和文档入口。早期日志里的根目录车型路径已迁移。15 个文件的哈希一致，从工程外启动 Gazebo 后两个控制器均激活。

@@ -6,10 +6,12 @@ import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as xml
+from xml.etree.ElementTree import SubElement as sub
 
 import yaml
 
 
+CONFIG = Path(__file__).resolve().parents[1] / "config"
 SIDES = ("left", "right")
 FRAMES = ("rtk_primary_link", "rtk_secondary_link", "imu_link", "powder_outlet_link")
 ZERO = (0, 0, 0)
@@ -37,14 +39,12 @@ def validate(config, profile):
 
     problems = []
 
-    def expect(path, check, description):
+    def expect(path, check=positive, description="须为正数"):
         value = config
         for part in path.split("."):
             value = value.get(part) if isinstance(value, dict) else None
-        if value is None:
-            problems.append(f"{path}：缺少必填值")
-        elif not check(value):
-            problems.append(f"{path}：{description}")
+        if value is None or not check(value):
+            problems.append(f"{path}：{'缺少必填值' if value is None else description}")
 
     expect("revision", lambda v: isinstance(v, str) and v.strip(), "须为非空版本号")
     expect("body.size_m", lambda v: vector(v, 3, positive), "须为 3 个正数")
@@ -52,15 +52,15 @@ def validate(config, profile):
 
     for field in ("body.mass_kg", "drive.geometric_track_m", "drive.effective_track_m",
                   "controller.odom_hz", "controller.command_timeout_s"):
-        expect(field, positive, "须为正数")
+        expect(field)
     for side in SIDES:
         prefix = f"drive.{side}"
         for field in ("geometric_diameter_m", "effective_diameter_m", "width_m", "mass_kg"):
-            expect(f"{prefix}.{field}", positive, "须为正数")
+            expect(f"{prefix}.{field}")
         if profile == "real":
             encoder = f"{prefix}.encoder"
             expect(f"{encoder}.forward_sign", lambda v: type(v) is int and v in (-1, 1), "须为 1 或 -1")
-            expect(f"{encoder}.motor_turns_per_wheel_turn", positive, "须为正数")
+            expect(f"{encoder}.motor_turns_per_wheel_turn")
             for field in ("count_multiplier", "counts_per_wheel_turn"):
                 expect(f"{encoder}.{field}", count, "须为正整数")
 
@@ -82,31 +82,45 @@ def validate(config, profile):
         raise ValueError("controller.odom_hz 不能超过 controller.update_hz")
 
 
+def load_config(profile, path):
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    validate(config, profile)
+    return config
+
+
 def coordinates(values):
-    return " ".join(format(value, ".12g") for value in values)
+    return " ".join(f"{value:.12g}" for value in values)
 
 
 def shaped_link(robot, name, geometry, dimensions, mass, moments, *, center=ZERO, roll=0):
-    link = xml.SubElement(robot, "link", name=name)
+    link = sub(robot, "link", name=name)
     for tag in ("visual", "collision"):
-        part = xml.SubElement(link, tag)
-        xml.SubElement(part, "origin", xyz=coordinates(center), rpy=coordinates((roll, 0, 0)))
-        xml.SubElement(xml.SubElement(part, "geometry"), geometry, dimensions)
-    inertial = xml.SubElement(link, "inertial")
-    xml.SubElement(inertial, "origin", xyz=coordinates(center), rpy="0 0 0")
-    xml.SubElement(inertial, "mass", value=format(mass, ".12g"))
-    diagonal = dict(zip(("ixx", "iyy", "izz"), (format(value, ".12g") for value in moments)))
-    xml.SubElement(inertial, "inertia", diagonal, ixy="0", ixz="0", iyz="0")
+        part = sub(link, tag)
+        sub(part, "origin", xyz=coordinates(center), rpy=coordinates((roll, 0, 0)))
+        sub(sub(part, "geometry"), geometry, dimensions)
+    inertial = sub(link, "inertial")
+    sub(inertial, "origin", xyz=coordinates(center), rpy="0 0 0")
+    sub(inertial, "mass", value=f"{mass:.12g}")
+    diagonal = {key: f"{v:.12g}" for key, v in zip(("ixx", "iyy", "izz"), moments)}
+    sub(inertial, "inertia", diagonal, ixy="0", ixz="0", iyz="0")
 
 
 def joint(robot, child, xyz, rpy=ZERO, *, wheel=False):
     name = child.removesuffix("_link") + "_joint"
-    element = xml.SubElement(robot, "joint", name=name, type="continuous" if wheel else "fixed")
-    xml.SubElement(element, "parent", link="base_link")
-    xml.SubElement(element, "child", link=child)
-    xml.SubElement(element, "origin", xyz=coordinates(xyz), rpy=coordinates(rpy))
+    element = sub(robot, "joint", name=name, type="continuous" if wheel else "fixed")
+    sub(element, "parent", link="base_link")
+    sub(element, "child", link=child)
+    sub(element, "origin", xyz=coordinates(xyz), rpy=coordinates(rpy))
     if wheel:
-        xml.SubElement(element, "axis", xyz="0 1 0")
+        sub(element, "axis", xyz="0 1 0")
+
+
+def add_frames(robot, config):
+    # 基线和 CAD 车型共用同一组传感器与落粉口安装坐标。
+    for name in FRAMES:
+        pose = config["frames"][name]
+        sub(robot, "link", name=name)
+        joint(robot, name, pose["xyz_m"], pose["rpy_rad"])
 
 
 def layout(config):
@@ -128,51 +142,43 @@ def layout(config):
         width, mass = wheel["width_m"], wheel["mass_kg"]
         transverse = mass * (3 * radius**2 + width**2) / 12
         inertia = (transverse, mass * radius**2 / 2, transverse)
-        dimensions = {"radius": format(radius, ".12g"), "length": format(width, ".12g")}
+        dimensions = {"radius": f"{radius:.12g}", "length": f"{width:.12g}"}
         child = f"{side}_wheel_link"
         shaped_link(robot, child, "cylinder", dimensions, mass, inertia, roll=-math.pi / 2)
         joint(robot, child, (0, lateral, 0), wheel=True)
 
-    for name in FRAMES:
-        pose = config["frames"][name]
-        xml.SubElement(robot, "link", name=name)
-        joint(robot, name, pose["xyz_m"], pose["rpy_rad"])
+    add_frames(robot, config)
     xml.indent(robot)
     return xml.tostring(robot, encoding="utf-8", xml_declaration=True) + b"\n"
 
 
-def controllers(config):
+def controllers(config, **overrides):
     drive, control = config["drive"], config["controller"]
     left, right = (drive[side]["effective_diameter_m"] / 2 for side in SIDES)
     nominal_radius = (left + right) / 2
     clock = {"use_sim_time": config["profile"] == "sim"}
     manager = {
-        **clock,
-        "update_rate": control["update_hz"],
+        **clock, "update_rate": control["update_hz"],
         "joint_state_broadcaster": {"type": "joint_state_broadcaster/JointStateBroadcaster"},
         "diff_drive_controller": {"type": "diff_drive_controller/DiffDriveController"},
     }
     wheels = {
         **clock,
-        "left_wheel_names": ["left_wheel_joint"],
-        "right_wheel_names": ["right_wheel_joint"],
-        "wheels_per_side": 1,
-        "wheel_separation": float(drive["effective_track_m"]),
+        "left_wheel_names": ["left_wheel_joint"], "right_wheel_names": ["right_wheel_joint"],
+        "wheels_per_side": 1, "wheel_separation": float(drive["effective_track_m"]),
         "wheel_radius": nominal_radius,
         "left_wheel_radius_multiplier": left / nominal_radius,
         "right_wheel_radius_multiplier": right / nominal_radius,
-        "base_frame_id": "base_link",
-        "odom_frame_id": "odom",
-        "tf_frame_prefix_enable": False,
-        "enable_odom_tf": False,
-        "open_loop": False,
-        "use_stamped_vel": False,
+        "base_frame_id": "base_link", "odom_frame_id": "odom",
+        "tf_frame_prefix_enable": False, "enable_odom_tf": False,
+        "open_loop": False, "use_stamped_vel": False,
         "position_feedback": control["position_feedback"],
         "cmd_vel_timeout": float(control["command_timeout_s"]),
         "publish_rate": float(control["odom_hz"]),
-        "pose_covariance_diagonal": [float(value) for value in control["pose_covariance_diagonal"]],
-        "twist_covariance_diagonal": [float(value) for value in control["twist_covariance_diagonal"]],
+        "pose_covariance_diagonal": list(map(float, control["pose_covariance_diagonal"])),
+        "twist_covariance_diagonal": list(map(float, control["twist_covariance_diagonal"])),
     }
+    wheels.update(overrides)
     return yaml.safe_dump({
         "controller_manager": {"ros__parameters": manager},
         "joint_state_broadcaster": {"ros__parameters": clock},
@@ -187,17 +193,15 @@ def main():
     parser.add_argument("--output-dir", required=True, type=Path, help="新目录或已有空目录")
     args = parser.parse_args()
 
-    root = Path(__file__).resolve().parents[1]
-    source = args.input or root / "config" / f"robot_{args.profile}.yaml"
+    source = args.input or CONFIG / f"robot_{args.profile}.yaml"
     target = args.output_dir.absolute()
     try:
-        config = yaml.safe_load(source.read_text(encoding="utf-8"))
-        validate(config, args.profile)
+        config = load_config(args.profile, source)
         urdf, parameters = layout(config), controllers(config)
         if target.is_symlink() or (target.exists() and (not target.is_dir() or any(target.iterdir()))):
             raise ValueError(f"输出目录必须为空或尚未创建：{target}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        # Stage the files together so validation and write failures leave no partial output.
+        # 两个文件都写好后再移入目标目录，避免输出不完整。
         with TemporaryDirectory(dir=target.parent, prefix=".m0-") as temporary:
             stage = Path(temporary) / "output"
             stage.mkdir()

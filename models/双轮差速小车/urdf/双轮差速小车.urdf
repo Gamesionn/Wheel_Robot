@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="双轮差速小车">
+  <link
+    name="Base_Link">
+    <inertial>
+      <origin
+        xyz="0.16444 1.3382E-08 0.043777"
+        rpy="0 0 0" />
+      <mass
+        value="20.532" />
+      <inertia
+        ixx="0.15312"
+        ixy="-8.0463E-08"
+        ixz="-3.5974E-05"
+        iyy="0.42093"
+        iyz="-4.0826E-10"
+        izz="0.5675" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/Base_Link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.75294 0.75294 0.75294 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/Base_Link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="RL_Wheel">
+    <inertial>
+      <origin
+        xyz="1.5141E-17 0.00035921 1.0345E-17"
+        rpy="0 0 0" />
+      <mass
+        value="1.8815" />
+      <inertia
+        ixx="0.0054238"
+        ixy="-4.4567E-19"
+        ixz="4.7872E-14"
+        iyy="0.0099302"
+        iyz="-2.0262E-17"
+        izz="0.0054238" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/RL_Wheel.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/RL_Wheel.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RL_Wheel_Joint"
+    type="continuous">
+    <origin
+      xyz="0 0.184 0"
+      rpy="0 0 0" />
+    <parent
+      link="Base_Link" />
+    <child
+      link="RL_Wheel" />
+    <axis
+      xyz="0 1 0" />
+  </joint>
+  <link
+    name="RR_Wheel">
+    <inertial>
+      <origin
+        xyz="-9.4358E-18 -0.00035921 3.9614E-18"
+        rpy="0 0 0" />
+      <mass
+        value="1.8815" />
+      <inertia
+        ixx="0.0054238"
+        ixy="-6.4497E-18"
+        ixz="-4.7876E-14"
+        iyy="0.0099302"
+        iyz="-3.5354E-18"
+        izz="0.0054238" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/RR_Wheel.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/RR_Wheel.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="RR_Wheel_Joint"
+    type="continuous">
+    <origin
+      xyz="0 -0.184 0"
+      rpy="0 0 0" />
+    <parent
+      link="Base_Link" />
+    <child
+      link="RR_Wheel" />
+    <axis
+      xyz="0 -1 0" />
+  </joint>
+  <link
+    name="FL_Yaw">
+    <inertial>
+      <origin
+        xyz="-0.0056268 -2.6596E-05 -0.018908"
+        rpy="0 0 0" />
+      <mass
+        value="0.034269" />
+      <inertia
+        ixx="1.3835E-05"
+        ixy="-6.2143E-08"
+        ixz="-3.6633E-06"
+        iyy="1.3687E-05"
+        iyz="4.5335E-10"
+        izz="1.3473E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FL_Yaw.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.77647 0.75686 0.73725 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FL_Yaw.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_Yaw_Joint"
+    type="continuous">
+    <origin
+      xyz="0.369 0.117 0.01"
+      rpy="0 0 0" />
+    <parent
+      link="Base_Link" />
+    <child
+      link="FL_Yaw" />
+    <axis
+      xyz="0 0 -1" />
+  </joint>
+  <link
+    name="FL_Wheel">
+    <inertial>
+      <origin
+        xyz="1.0972E-07 1.2401E-05 -6.3871E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.10389" />
+      <inertia
+        ixx="8.4859E-05"
+        ixy="-4.0102E-11"
+        ixz="2.1155E-10"
+        iyy="0.00015909"
+        iyz="2.5466E-08"
+        izz="8.4725E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FL_Wheel.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.29804 0.29804 0.29804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FL_Wheel.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FL_Wheel_Joint"
+    type="continuous">
+    <origin
+      xyz="-0.032333 0 -0.07"
+      rpy="0 0 0" />
+    <parent
+      link="FL_Yaw" />
+    <child
+      link="FL_Wheel" />
+    <axis
+      xyz="0 -1 0" />
+  </joint>
+  <link
+    name="FR_Yaw">
+    <inertial>
+      <origin
+        xyz="0.23337 -0.0055911 -0.018908"
+        rpy="0 0 0" />
+      <mass
+        value="0.034269" />
+      <inertia
+        ixx="1.3701E-05"
+        ixy="1.7892E-07"
+        ixz="-4.3048E-07"
+        iyy="1.3822E-05"
+        iyz="-3.6379E-06"
+        izz="1.3473E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FR_Yaw.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.77647 0.75686 0.73725 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FR_Yaw.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_Yaw_Joint"
+    type="continuous">
+    <origin
+      xyz="0.369 0.117 0.01"
+      rpy="0 0 -1.5708" />
+    <parent
+      link="Base_Link" />
+    <child
+      link="FR_Yaw" />
+    <axis
+      xyz="0 0 -1" />
+  </joint>
+  <link
+    name="FR_Wheel">
+    <inertial>
+      <origin
+        xyz="1.556E-06 1.2305E-05 -6.3871E-05"
+        rpy="0 0 0" />
+      <mass
+        value="0.10389" />
+      <inertia
+        ixx="8.5882E-05"
+        ixy="8.6549E-06"
+        ixz="3.1999E-09"
+        iyy="0.00015807"
+        iyz="2.5265E-08"
+        izz="8.4725E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FR_Wheel.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.29804 0.29804 0.29804 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="package://双轮差速小车/meshes/FR_Wheel.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="FR_Wheel_Joint"
+    type="continuous">
+    <origin
+      xyz="0.2302 -0.03211 -0.07"
+      rpy="0 0 1.5708" />
+    <parent
+      link="FR_Yaw" />
+    <child
+      link="FR_Wheel" />
+    <axis
+      xyz="-0.11741 -0.99308 0" />
+  </joint>
+</robot>
